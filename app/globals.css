@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  height: 100%;
+}
+body {
+  background: #fff;
+  color: #323338;
+  font-family: Figtree, Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Board grid */
+.cell {
+  @apply flex items-center border-r border-b border-line h-9 text-[14px] bg-white shrink-0;
+}
+.hcell {
+  @apply flex items-center justify-center border-r border-b border-line h-9 text-[13px] text-ink-soft bg-white shrink-0 px-2 text-center leading-tight;
+}
+.cell:hover .cell-hover,
+.cell:focus-within .cell-hover {
+  opacity: 1;
+}
+.row:hover .cell {
+  background: #f5f6f8;
+}
+.row:hover .cell.status {
+  background: inherit;
+}
+.btn {
+  @apply inline-flex items-center gap-1.5 rounded px-3 h-8 text-[14px] transition-colors;
+}
+.btn-primary {
+  @apply btn bg-primary text-white hover:bg-primary-hover;
+}
+.btn-ghost {
+  @apply btn text-ink hover:bg-[#dcdfec];
+}
+.scroll-thin::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #c5c7d0;
+  border-radius: 8px;
+  border: 2px solid #fff;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.6;
+}
