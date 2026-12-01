@@ -89,6 +89,10 @@ begin new.updated_at = now(); return new; end $$;
 drop trigger if exists items_touch on items;
 create trigger items_touch before update on items for each row execute function touch_updated_at();
 
+-- Let signed-in users (and the daily alerts job) use these tables; the rules below still limit it to the team.
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on members, groups, items, steps, updates, activity, notifications to authenticated, service_role;
+
 -- Only people listed in `members` (matched on their login email) can see or change anything.
 create or replace function is_member() returns boolean
 language sql stable security definer set search_path = public as $$
