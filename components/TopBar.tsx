@@ -34,9 +34,6 @@ export function TopBar({
           <h1 className="text-[28px] font-semibold leading-none">OCC Production</h1>
           <AutomationsButton />
         </div>
-        <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
-          One row per style run; open a style to see its steps. Updated at the Mon/Wed/Fri production meetings; holdups and decisions go in each style&apos;s Updates.
-        </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <NewStyleButton />
           <div className="flex h-8 items-center gap-1.5 rounded border border-line px-2 focus-within:border-primary">
