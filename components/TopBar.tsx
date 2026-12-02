@@ -19,7 +19,7 @@ export function TopBar({
   return (
     <header className="border-b border-line bg-white">
       <div className="flex h-12 items-center gap-3 bg-[#292f4c] px-4 text-white">
-        <span className="flex h-7 w-9 items-center justify-center rounded bg-white text-[11px] font-bold text-[#292f4c]">OCC</span>
+        <img src="/occ-logo-white.png" alt="OCC" className="h-6 w-auto" />
         <span className="truncate font-semibold">Orphan Clothing Co.</span>
         <span className="hidden text-white/60 sm:inline">· Team workspace</span>
         <div className="ml-auto flex items-center gap-1">

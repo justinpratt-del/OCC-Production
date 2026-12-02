@@ -78,7 +78,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
 function Splash({ text, children }: { text: string; children?: React.ReactNode }) {
   return (
     <div className="flex h-full flex-col items-center justify-center bg-canvas p-6 text-center">
-      <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-[#292f4c] text-[14px] font-bold text-white">OCC</span>
+      <img src="/occ-logo.png" alt="OCC" className="mb-5 h-10 w-auto" />
       <p className="max-w-md text-[15px] text-ink-soft">{text}</p>
       {children}
     </div>
@@ -101,7 +101,7 @@ function Login() {
   return (
     <div className="flex h-full items-center justify-center bg-canvas p-6">
       <form onSubmit={submit} className="w-full max-w-sm rounded-xl border border-line bg-white p-8 shadow-sm">
-        <span className="mb-5 flex h-11 w-11 items-center justify-center rounded-lg bg-[#292f4c] text-[13px] font-bold text-white">OCC</span>
+        <img src="/occ-logo.png" alt="Orphan Clothing Company" className="mb-6 h-10 w-auto" />
         <h1 className="text-[22px] font-semibold">Sign in to OCC Production</h1>
         <p className="mb-6 mt-1 text-[14px] text-ink-soft">Use the email and password Justin set up for you.</p>
         <label className="mb-1 block text-[13px] font-medium">Email</label>
