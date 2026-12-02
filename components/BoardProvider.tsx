@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { dailyRules, itemRules, saToday } from "@/lib/automations";
 import type { Store } from "@/lib/store/types";
-import type { Activity, Item, Member, Notification, Snapshot, Step } from "@/lib/types";
+import type { Activity, Item, Member, Notification, Snapshot, Step, Update } from "@/lib/types";
 import { fmtDate, nowIso, uuid } from "@/lib/util";
 
 const FIELD_NAMES: Partial<Record<keyof Item | keyof Step, string>> = {
@@ -47,7 +47,14 @@ type Ctx = {
   setOpenItemId: (id: string | null) => void;
   activityVersion: number;
   error: string | null;
+  /** Labels of the actions that can be undone, oldest first (max 5). */
+  undoLabels: string[];
+  undo: () => void;
+  toast: string | null;
 };
+
+const UNDO_LIMIT = 5;
+type UndoEntry = { label: string; run: () => Promise<void> };
 
 const BoardCtx = createContext<Ctx | null>(null);
 export const useBoard = () => {
@@ -65,6 +72,10 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
   const [openItemId, setOpenItemId] = useState<string | null>(null);
   const [activityVersion, setActivityVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const undoStack = useRef<UndoEntry[]>([]);
+  const [undoLabels, setUndoLabels] = useState<string[]>([]);
 
   const fail = useCallback((e: unknown) => {
     setError(e instanceof Error ? e.message : String(e));
@@ -117,6 +128,66 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
   const nextPos = (groupId: string, s = snapRef.current) =>
     Math.max(0, ...s.items.filter((i) => i.group_id === groupId).map((i) => i.position)) + 1;
 
+  // ---- Undo -------------------------------------------------------------
+  // Each action records how to reverse itself. Undo writes the old values back directly,
+  // so it doesn't re-trigger automations (e.g. undoing a status change won't move the style again).
+  const pushUndo = useCallback((label: string, run: () => Promise<void>) => {
+    undoStack.current = [...undoStack.current, { label, run }].slice(-UNDO_LIMIT);
+    setUndoLabels(undoStack.current.map((e) => e.label));
+  }, []);
+
+  const showToast = useCallback((t: string) => {
+    setToast(t);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  const pick = <T extends object>(obj: T, keys: string[]) =>
+    Object.fromEntries(keys.map((k) => [k, obj[k as keyof T]])) as Partial<T>;
+
+  const restoreItemFields = useCallback(
+    async (id: string, fields: Partial<Item>) => {
+      setSnap((cur) => ({ ...cur, items: cur.items.map((i) => (i.id === id ? { ...i, ...fields } : i)) }));
+      await store.patchItem(id, fields);
+    },
+    [store]
+  );
+  const restoreStepFields = useCallback(
+    async (id: string, fields: Partial<Step>) => {
+      setSnap((cur) => ({ ...cur, steps: cur.steps.map((s) => (s.id === id ? { ...s, ...fields } : s)) }));
+      await store.patchStep(id, fields);
+    },
+    [store]
+  );
+  const removeItemNow = useCallback(
+    async (id: string) => {
+      setSnap((cur) => ({ ...cur, items: cur.items.filter((i) => i.id !== id), steps: cur.steps.filter((s) => s.item_id !== id) }));
+      setOpenItemId((o) => (o === id ? null : o));
+      await store.deleteItem(id);
+    },
+    [store]
+  );
+
+  const undo = useCallback(() => {
+    const entry = undoStack.current.pop();
+    setUndoLabels(undoStack.current.map((e) => e.label));
+    if (!entry) return;
+    entry.run().then(() => showToast(`Undone: ${entry.label}`)).catch(fail);
+  }, [fail, showToast]);
+
+  // Ctrl/Cmd + Z, when not typing in a box
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      e.preventDefault();
+      undo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo]);
+
   const updateItem = useCallback(
     (id: string, patch: Partial<Item>) => {
       const s = snapRef.current;
@@ -133,6 +204,16 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       setSnap((cur) => ({ ...cur, items: cur.items.map((i) => (i.id === id ? next : i)) }));
       store.patchItem(id, full).catch(fail);
 
+      const changed = Object.keys(patch).filter((k) => JSON.stringify(prev[k as keyof Item]) !== JSON.stringify(patch[k as keyof Item]));
+      if (changed.length || fx.moveTo) {
+        const before = pick(prev, Object.keys(full));
+        const what = changed.map((k) => FIELD_NAMES[k as keyof Item] ?? k).join(", ") || "change";
+        pushUndo(`${what} on ${prev.name}${fx.moveTo ? ` (and move to ${fx.moveTo.title})` : ""}`, async () => {
+          await restoreItemFields(id, before);
+          log(id, [`${me?.name ?? "Someone"} undid: ${what}${fx.moveTo ? " and the move" : ""}`], me?.id ?? null);
+        });
+      }
+
       const texts = Object.keys(patch)
         .filter((k) => FIELD_NAMES[k as keyof Item])
         .filter((k) => JSON.stringify(prev[k as keyof Item]) !== JSON.stringify(patch[k as keyof Item]))
@@ -141,7 +222,7 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       if (fx.log.length) log(id, fx.log, null);
       if (fx.notifications.length) store.addNotifications(fx.notifications).then(refreshNotifications).catch(fail);
     },
-    [store, me, describe, log, fail, refreshNotifications]
+    [store, me, describe, log, fail, refreshNotifications, pushUndo, restoreItemFields]
   );
 
   const addItem = useCallback(
@@ -165,9 +246,10 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       store.upsertItem(item).then(() => store.upsertSteps(steps)).then(() =>
         log(id, [`${me?.name ?? "Someone"} created this style${tpl ? ` from ${tpl.name}` : ""}`], me?.id ?? null)
       ).catch(fail);
+      pushUndo(`create ${name}`, () => removeItemNow(id));
       return id;
     },
-    [store, me, log, fail]
+    [store, me, log, fail, pushUndo, removeItemNow]
   );
 
   const duplicateItem = useCallback(
@@ -180,17 +262,36 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       const steps = s.steps.filter((st) => st.item_id === id).map((st) => ({ ...st, id: uuid(), item_id: newId }));
       setSnap((cur) => ({ ...cur, items: [...cur.items, item], steps: [...cur.steps, ...steps] }));
       store.upsertItem(item).then(() => store.upsertSteps(steps)).catch(fail);
+      pushUndo(`duplicate ${src.name}`, () => removeItemNow(newId));
     },
-    [store, fail]
+    [store, fail, pushUndo, removeItemNow]
   );
 
   const deleteItem = useCallback(
     (id: string) => {
-      setSnap((cur) => ({ ...cur, items: cur.items.filter((i) => i.id !== id), steps: cur.steps.filter((s) => s.item_id !== id) }));
-      if (openItemId === id) setOpenItemId(null);
-      store.deleteItem(id).catch(fail);
+      const s = snapRef.current;
+      const item = s.items.find((i) => i.id === id);
+      if (!item) return;
+      const steps = s.steps.filter((st) => st.item_id === id);
+      setSnap((cur) => ({ ...cur, items: cur.items.filter((i) => i.id !== id), steps: cur.steps.filter((st) => st.item_id !== id) }));
+      setOpenItemId((o) => (o === id ? null : o));
+      // Keep a copy of its updates and log so undo brings everything back.
+      let saved: { updates: Update[]; activity: Activity[] } = { updates: [], activity: [] };
+      Promise.all([store.listUpdates(id), store.listActivity(id)])
+        .then(([updates, activity]) => { saved = { updates, activity }; })
+        .catch(() => {})
+        .then(() => store.deleteItem(id))
+        .catch(fail);
+      pushUndo(`delete ${item.name}`, async () => {
+        setSnap((cur) => ({ ...cur, items: [...cur.items, item], steps: [...cur.steps, ...steps] }));
+        await store.upsertItem(item);
+        await store.upsertSteps(steps);
+        for (const u of [...saved.updates].reverse()) await store.addUpdate(u);
+        await store.addActivity(saved.activity);
+        log(id, [`${me?.name ?? "Someone"} undid deleting this style`], me?.id ?? null);
+      });
     },
-    [store, fail, openItemId]
+    [store, fail, pushUndo, log, me]
   );
 
   const moveItem = useCallback(
@@ -205,12 +306,20 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       else position = idx === 0 ? inGroup[0].position - 1 : (inGroup[idx - 1].position + inGroup[idx].position) / 2;
       setSnap((cur) => ({ ...cur, items: cur.items.map((i) => (i.id === id ? { ...i, group_id: groupId, position } : i)) }));
       store.patchItem(id, { group_id: groupId, position }).catch(fail);
+      const g = s.groups.find((x) => x.id === groupId);
+      const back = { group_id: item.group_id, position: item.position };
       if (groupId !== item.group_id) {
-        const g = s.groups.find((x) => x.id === groupId);
         log(id, [`${me?.name ?? "Someone"} moved this style to ${g?.title}`], me?.id ?? null);
+        const from = s.groups.find((x) => x.id === item.group_id);
+        pushUndo(`move ${item.name} to ${g?.title}`, async () => {
+          await restoreItemFields(id, back);
+          log(id, [`${me?.name ?? "Someone"} undid the move (back to ${from?.title})`], me?.id ?? null);
+        });
+      } else {
+        pushUndo(`reorder ${item.name}`, () => restoreItemFields(id, back));
       }
     },
-    [store, me, log, fail]
+    [store, me, log, fail, pushUndo, restoreItemFields]
   );
 
   const updateStep = useCallback(
@@ -219,13 +328,23 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       if (!prev) return;
       setSnap((cur) => ({ ...cur, steps: cur.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
       store.patchStep(id, patch).catch(fail);
+      const changed = Object.keys(patch).filter((k) => JSON.stringify(prev[k as keyof Step]) !== JSON.stringify(patch[k as keyof Step]));
+      if (changed.length) {
+        const before = pick(prev, changed);
+        const itemName = snapRef.current.items.find((i) => i.id === prev.item_id)?.name ?? "";
+        const what = changed.map((k) => FIELD_NAMES[k as keyof Step] ?? k).join(", ");
+        pushUndo(`${prev.name} ${what.toLowerCase()} on ${itemName}`, async () => {
+          await restoreStepFields(id, before);
+          log(prev.item_id, [`${me?.name ?? "Someone"} undid: ${prev.name} → ${what}`], me?.id ?? null);
+        });
+      }
       const texts = Object.keys(patch)
         .filter((k) => FIELD_NAMES[k as keyof Step])
         .filter((k) => JSON.stringify(prev[k as keyof Step]) !== JSON.stringify(patch[k as keyof Step]))
         .map((k) => `${me?.name ?? "Someone"} changed ${prev.name} → ${FIELD_NAMES[k as keyof Step]}: ${describe(k, prev[k as keyof Step])} → ${describe(k, patch[k as keyof Step])}`);
       log(prev.item_id, texts, me?.id ?? null);
     },
-    [store, me, describe, log, fail]
+    [store, me, describe, log, fail, pushUndo, restoreStepFields]
   );
 
   const addStep = useCallback(
@@ -235,16 +354,26 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       const step: Step = { id: uuid(), item_id: itemId, name, position: pos, owners: [], status: "Not started", location: "In-house", due: null, sent_out: null, due_back: null, notes: null };
       setSnap((cur) => ({ ...cur, steps: [...cur.steps, step] }));
       store.upsertSteps([step]).catch(fail);
+      pushUndo(`add step ${name}`, async () => {
+        setSnap((cur) => ({ ...cur, steps: cur.steps.filter((x) => x.id !== step.id) }));
+        await store.deleteStep(step.id);
+      });
     },
-    [store, fail]
+    [store, fail, pushUndo]
   );
 
   const deleteStep = useCallback(
     (id: string) => {
+      const step = snapRef.current.steps.find((s) => s.id === id);
+      if (!step) return;
       setSnap((cur) => ({ ...cur, steps: cur.steps.filter((s) => s.id !== id) }));
       store.deleteStep(id).catch(fail);
+      pushUndo(`delete step ${step.name}`, async () => {
+        setSnap((cur) => ({ ...cur, steps: [...cur.steps, step] }));
+        await store.upsertSteps([step]);
+      });
     },
-    [store, fail]
+    [store, fail, pushUndo]
   );
 
   const markAllRead = useCallback(() => {
@@ -265,9 +394,9 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
     () => ({
       store, snap, me, memberById, notifications, refreshNotifications, markAllRead,
       updateItem, addItem, duplicateItem, deleteItem, moveItem, updateStep, addStep, deleteStep,
-      runDailyCheck, openItemId, setOpenItemId, activityVersion, error,
+      runDailyCheck, openItemId, setOpenItemId, activityVersion, error, undoLabels, undo, toast,
     }),
-    [store, snap, me, memberById, notifications, refreshNotifications, markAllRead, updateItem, addItem, duplicateItem, deleteItem, moveItem, updateStep, addStep, deleteStep, runDailyCheck, openItemId, activityVersion, error]
+    [store, snap, me, memberById, notifications, refreshNotifications, markAllRead, updateItem, addItem, duplicateItem, deleteItem, moveItem, updateStep, addStep, deleteStep, runDailyCheck, openItemId, activityVersion, error, undoLabels, undo, toast]
   );
   return <BoardCtx.Provider value={value}>{children}</BoardCtx.Provider>;
 }

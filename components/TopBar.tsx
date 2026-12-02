@@ -53,6 +53,7 @@ export function TopBar({
               </button>
             ))}
           </div>
+          <UndoButton />
           {(search || person) && <button onClick={() => { setSearch(""); setPerson(null); }} className="btn-ghost text-[13px] text-primary">Clear filters</button>}
           {me === null && store.mode === "live" && <span className="text-[13px] text-[#d83a52]">Your email isn&apos;t on the team list yet.</span>}
         </div>
@@ -198,5 +199,21 @@ function AutomationsButton() {
         </div>
       )}
     </>
+  );
+}
+
+function UndoButton() {
+  const { undoLabels, undo } = useBoard();
+  const last = undoLabels.at(-1);
+  return (
+    <button
+      onClick={undo}
+      disabled={!last}
+      title={last ? `Undo: ${last} (Ctrl/⌘ + Z)` : "Nothing to undo"}
+      className="btn-ghost border border-line disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+    >
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 4L3 8l4 4" /><path d="M3 8h9a5 5 0 010 10H9" /></svg>
+      Undo{undoLabels.length > 0 && <span className="rounded-full bg-[#e6e9ef] px-1.5 text-[12px]">{undoLabels.length}</span>}
+    </button>
   );
 }

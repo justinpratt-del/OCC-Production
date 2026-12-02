@@ -56,7 +56,7 @@ export default function App() {
 }
 
 function Shell({ onSignOut }: { onSignOut?: () => void }) {
-  const { openItemId, error } = useBoard();
+  const { openItemId, error, toast, undoLabels, undo } = useBoard();
   const [search, setSearch] = useState("");
   const [person, setPerson] = useState<string | null>(null);
   return (
@@ -66,6 +66,12 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
         <Board filters={{ search, person }} />
       </main>
       {openItemId && <ItemPanel />}
+      {toast && !error && (
+        <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-[#323338] px-4 py-2.5 text-[14px] text-white shadow-pop">
+          <span>✓ {toast}</span>
+          {undoLabels.length > 0 && <button onClick={undo} className="font-medium text-[#8fc1ff] hover:underline">Undo another</button>}
+        </div>
+      )}
       {error && (
         <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[#323338] px-4 py-2.5 text-[14px] text-white shadow-pop">
           Couldn&apos;t save that change: {error}
