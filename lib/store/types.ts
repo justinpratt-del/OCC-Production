@@ -21,6 +21,7 @@ export interface Store {
   listNotifications(memberId: string): Promise<Notification[]>;
   addNotifications(n: NewNotification[]): Promise<void>;
   markRead(ids: string[]): Promise<void>;
+  deleteNotifications(ids: string[]): Promise<void>;
 
   uploadSpec(itemId: string, file: File): Promise<{ path: string; name: string }>;
   specUrl(path: string): Promise<string>;

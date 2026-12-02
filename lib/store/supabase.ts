@@ -69,6 +69,9 @@ export class SupabaseStore implements Store {
   async addNotifications(n: NewNotification[]) {
     if (n.length) check(await this.sb.from("notifications").insert(n));
   }
+  async deleteNotifications(ids: string[]) {
+    if (ids.length) check(await this.sb.from("notifications").delete().in("id", ids));
+  }
   async markRead(ids: string[]) {
     if (ids.length) check(await this.sb.from("notifications").update({ read: true }).in("id", ids));
   }

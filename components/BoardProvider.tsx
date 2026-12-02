@@ -204,13 +204,22 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       setSnap((cur) => ({ ...cur, items: cur.items.map((i) => (i.id === id ? next : i)) }));
       store.patchItem(id, full).catch(fail);
 
+      // Give automation alerts ids up front, so undo can take them back.
+      const alerts = fx.notifications.map((n) => ({ ...n, id: uuid() }));
       const changed = Object.keys(patch).filter((k) => JSON.stringify(prev[k as keyof Item]) !== JSON.stringify(patch[k as keyof Item]));
       if (changed.length || fx.moveTo) {
         const before = pick(prev, Object.keys(full));
         const what = changed.map((k) => FIELD_NAMES[k as keyof Item] ?? k).join(", ") || "change";
-        pushUndo(`${what} on ${prev.name}${fx.moveTo ? ` (and move to ${fx.moveTo.title})` : ""}`, async () => {
+        const extras = [fx.moveTo && `move to ${fx.moveTo.title}`, alerts.length && "alert"].filter(Boolean).join(" + ");
+        pushUndo(`${what} on ${prev.name}${extras ? ` (and its automation: ${extras})` : ""}`, async () => {
           await restoreItemFields(id, before);
-          log(id, [`${me?.name ?? "Someone"} undid: ${what}${fx.moveTo ? " and the move" : ""}`], me?.id ?? null);
+          if (alerts.length) {
+            await store.deleteNotifications(alerts.map((n) => n.id));
+            refreshNotifications();
+          }
+          const reversed = [fx.moveTo && `moved it back to ${snapRef.current.groups.find((g) => g.id === prev.group_id)?.title}`, alerts.length && "withdrew the alert"].filter(Boolean);
+          log(id, [`${me?.name ?? "Someone"} undid: ${what}`], me?.id ?? null);
+          if (reversed.length) log(id, [`Automation reversed: ${reversed.join(", ")}`], null);
         });
       }
 
@@ -220,7 +229,7 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
         .map((k) => `${me?.name ?? "Someone"} changed ${FIELD_NAMES[k as keyof Item]}: ${describe(k, prev[k as keyof Item])} → ${describe(k, patch[k as keyof Item])}`);
       log(id, texts, me?.id ?? null);
       if (fx.log.length) log(id, fx.log, null);
-      if (fx.notifications.length) store.addNotifications(fx.notifications).then(refreshNotifications).catch(fail);
+      if (alerts.length) store.addNotifications(alerts).then(refreshNotifications).catch(fail);
     },
     [store, me, describe, log, fail, refreshNotifications, pushUndo, restoreItemFields]
   );

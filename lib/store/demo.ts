@@ -89,7 +89,12 @@ export class DemoStore implements Store {
       .slice(0, 100);
   }
   async addNotifications(list: NewNotification[]) {
-    this.db.notifications.push(...list.map((n) => ({ ...n, id: uuid(), read: false, created_at: nowIso() })));
+    this.db.notifications.push(...list.map((n) => ({ ...n, id: n.id ?? uuid(), read: false, created_at: nowIso() })));
+    this.save();
+    this.listeners.forEach((l) => l("notifications"));
+  }
+  async deleteNotifications(ids: string[]) {
+    this.db.notifications = this.db.notifications.filter((n) => !ids.includes(n.id));
     this.save();
     this.listeners.forEach((l) => l("notifications"));
   }

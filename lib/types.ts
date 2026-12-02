@@ -83,4 +83,4 @@ export type Snapshot = {
   steps: Step[];
 };
 
-export type NewNotification = Omit<Notification, "id" | "read" | "created_at">;
+export type NewNotification = Omit<Notification, "id" | "read" | "created_at"> & { id?: string };
