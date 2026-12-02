@@ -10,7 +10,10 @@ import type { Snapshot } from "@/lib/types";
 import { Board } from "./Board";
 import { BoardProvider, useBoard } from "./BoardProvider";
 import { ItemPanel } from "./ItemPanel";
-import { TopBar } from "./TopBar";
+import { AdminPage } from "./AdminPage";
+import { OverviewsPage } from "./OverviewsPage";
+import { StockPage } from "./StockPage";
+import { PAGES, TopBar, type PageKey } from "./TopBar";
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(isLive ? undefined : null);
@@ -59,11 +62,22 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
   const { openItemId, error, toast, undoLabels, undo } = useBoard();
   const [search, setSearch] = useState("");
   const [person, setPerson] = useState<string | null>(null);
+  const [page, setPageState] = useState<PageKey>(() => {
+    const h = typeof window !== "undefined" ? window.location.hash.slice(1) : "";
+    return (PAGES.find((p) => p.key === h)?.key ?? "production") as PageKey;
+  });
+  const setPage = (p: PageKey) => {
+    setPageState(p);
+    try { history.replaceState(null, "", p === "production" ? window.location.pathname : `#${p}`); } catch {}
+  };
   return (
     <div className="flex h-full flex-col">
-      <TopBar search={search} setSearch={setSearch} person={person} setPerson={setPerson} onSignOut={onSignOut} />
+      <TopBar page={page} setPage={setPage} search={search} setSearch={setSearch} person={person} setPerson={setPerson} onSignOut={onSignOut} />
       <main className="scroll-thin flex-1 overflow-auto px-6 pt-6 sm:px-8">
-        <Board filters={{ search, person }} />
+        {page === "production" && <Board filters={{ search, person }} />}
+        {page === "stock" && <StockPage />}
+        {page === "overviews" && <OverviewsPage goTo={setPage} />}
+        {page === "admin" && <AdminPage />}
       </main>
       {openItemId && <ItemPanel />}
       {toast && !error && (

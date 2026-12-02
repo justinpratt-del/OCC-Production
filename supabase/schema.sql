@@ -132,3 +132,39 @@ drop policy if exists specs_team on storage.objects;
 create policy specs_team on storage.objects for all to authenticated
   using (bucket_id = 'specs' and public.is_member())
   with check (bucket_id = 'specs' and public.is_member());
+
+-- Stock: trims (labels, buttons, rivets, bags…) and their in/out/count log.
+-- Stock on hand = latest count, plus ins and minus outs since that count.
+create table if not exists trims (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  category text,
+  unit text not null default 'each',
+  supplier text,
+  lead_time_days int,
+  reorder_point numeric,
+  notes text,
+  archived boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create table if not exists trim_moves (
+  id uuid primary key default gen_random_uuid(),
+  trim_id uuid not null references trims(id) on delete cascade,
+  kind text not null check (kind in ('in','out','count')),
+  qty numeric not null,
+  reason text,
+  item_id uuid references items(id) on delete set null,
+  by_id uuid references members(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists trim_moves_trim_idx on trim_moves(trim_id, created_at);
+alter table trims enable row level security;
+alter table trim_moves enable row level security;
+drop policy if exists team_all on trims;
+create policy team_all on trims for all to authenticated using (public.is_member()) with check (public.is_member());
+drop policy if exists team_all on trim_moves;
+create policy team_all on trim_moves for all to authenticated using (public.is_member()) with check (public.is_member());
+grant select, insert, update, delete on trims, trim_moves to authenticated, service_role;
+do $$ begin
+  alter publication supabase_realtime add table trims, trim_moves;
+exception when duplicate_object then null; end $$;

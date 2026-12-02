@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { dailyRules, itemRules, saToday } from "@/lib/automations";
 import type { Store } from "@/lib/store/types";
-import type { Activity, Item, Member, Notification, Snapshot, Step, Update } from "@/lib/types";
+import type { Activity, Item, Member, Notification, Snapshot, Step, Trim, TrimMove, Update } from "@/lib/types";
 import { fmtDate, nowIso, uuid } from "@/lib/util";
 
 const FIELD_NAMES: Partial<Record<keyof Item | keyof Step, string>> = {
@@ -49,6 +49,11 @@ type Ctx = {
   error: string | null;
   /** Labels of the actions that can be undone, oldest first (max 5). */
   undoLabels: string[];
+  addTrim: (fields: Partial<Trim> & { name: string }) => void;
+  addTrims: (list: (Partial<Trim> & { name: string })[]) => void;
+  updateTrim: (id: string, patch: Partial<Trim>) => void;
+  archiveTrim: (id: string) => void;
+  addTrimMove: (trimId: string, kind: TrimMove["kind"], qty: number, reason: string | null, itemId?: string | null) => void;
   undo: () => void;
   toast: string | null;
 };
@@ -385,6 +390,58 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
     [store, fail, pushUndo]
   );
 
+  // ---- Trims stock ------------------------------------------------------
+  const newTrim = (f: Partial<Trim> & { name: string }): Trim => ({
+    id: uuid(), category: null, unit: "each", supplier: null, lead_time_days: null, reorder_point: null,
+    notes: null, archived: false, created_at: nowIso(), ...f,
+  });
+
+  const addTrims = useCallback(
+    (list: (Partial<Trim> & { name: string })[]) => {
+      const trims = list.map(newTrim);
+      setSnap((cur) => ({ ...cur, trims: [...cur.trims, ...trims] }));
+      Promise.all(trims.map((t) => store.upsertTrim(t))).catch(fail);
+      pushUndo(trims.length === 1 ? `add trim ${trims[0].name}` : `add ${trims.length} trims`, async () => {
+        const ids = trims.map((t) => t.id);
+        setSnap((cur) => ({ ...cur, trims: cur.trims.filter((t) => !ids.includes(t.id)), trimMoves: cur.trimMoves.filter((m) => !ids.includes(m.trim_id)) }));
+        await Promise.all(ids.map((id) => store.deleteTrim(id)));
+      });
+    },
+    [store, fail, pushUndo]
+  );
+  const addTrim = useCallback((f: Partial<Trim> & { name: string }) => addTrims([f]), [addTrims]);
+
+  const updateTrim = useCallback(
+    (id: string, patch: Partial<Trim>) => {
+      const prev = snapRef.current.trims.find((t) => t.id === id);
+      if (!prev) return;
+      setSnap((cur) => ({ ...cur, trims: cur.trims.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+      store.patchTrim(id, patch).catch(fail);
+      const before = pick(prev, Object.keys(patch));
+      pushUndo(patch.archived ? `remove trim ${prev.name}` : `edit trim ${prev.name}`, async () => {
+        setSnap((cur) => ({ ...cur, trims: cur.trims.map((t) => (t.id === id ? { ...t, ...before } : t)) }));
+        await store.patchTrim(id, before);
+      });
+    },
+    [store, fail, pushUndo]
+  );
+  const archiveTrim = useCallback((id: string) => updateTrim(id, { archived: true }), [updateTrim]);
+
+  const addTrimMove = useCallback(
+    (trimId: string, kind: TrimMove["kind"], qty: number, reason: string | null, itemId: string | null = null) => {
+      const t = snapRef.current.trims.find((x) => x.id === trimId);
+      const m: TrimMove = { id: uuid(), trim_id: trimId, kind, qty, reason, item_id: itemId, by_id: me?.id ?? null, created_at: nowIso() };
+      setSnap((cur) => ({ ...cur, trimMoves: [...cur.trimMoves, m] }));
+      store.addTrimMove(m).catch(fail);
+      const verb = kind === "in" ? `receive ${qty}` : kind === "out" ? `use ${qty}` : `count ${qty}`;
+      pushUndo(`${verb} ${t?.name ?? "trim"}`, async () => {
+        setSnap((cur) => ({ ...cur, trimMoves: cur.trimMoves.filter((x) => x.id !== m.id) }));
+        await store.deleteTrimMove(m.id);
+      });
+    },
+    [store, fail, pushUndo, me]
+  );
+
   const markAllRead = useCallback(() => {
     const ids = notifications.filter((n) => !n.read).map((n) => n.id);
     setNotifications((ns) => ns.map((n) => ({ ...n, read: true })));
@@ -404,8 +461,9 @@ export function BoardProvider({ store, initial, children }: { store: Store; init
       store, snap, me, memberById, notifications, refreshNotifications, markAllRead,
       updateItem, addItem, duplicateItem, deleteItem, moveItem, updateStep, addStep, deleteStep,
       runDailyCheck, openItemId, setOpenItemId, activityVersion, error, undoLabels, undo, toast,
+      addTrim, addTrims, updateTrim, archiveTrim, addTrimMove,
     }),
-    [store, snap, me, memberById, notifications, refreshNotifications, markAllRead, updateItem, addItem, duplicateItem, deleteItem, moveItem, updateStep, addStep, deleteStep, runDailyCheck, openItemId, activityVersion, error, undoLabels, undo, toast]
+    [store, snap, me, memberById, notifications, refreshNotifications, markAllRead, updateItem, addItem, duplicateItem, deleteItem, moveItem, updateStep, addStep, deleteStep, runDailyCheck, openItemId, activityVersion, error, undoLabels, undo, toast, addTrim, addTrims, updateTrim, archiveTrim, addTrimMove]
   );
   return <BoardCtx.Provider value={value}>{children}</BoardCtx.Provider>;
 }

@@ -8,13 +8,23 @@ import { MenuBtn } from "./Board";
 import { useBoard } from "./BoardProvider";
 import { Popover } from "./Popover";
 
+export type PageKey = "production" | "stock" | "overviews" | "admin";
+export const PAGES: { key: PageKey; title: string; hint: string; icon: string }[] = [
+  { key: "production", title: "Production", hint: "Styles, steps and automations", icon: "🧵" },
+  { key: "stock", title: "Stock", hint: "Trims, warehouse and store stock", icon: "📦" },
+  { key: "overviews", title: "Overviews", hint: "What's late, blocked and who has what", icon: "📊" },
+  { key: "admin", title: "Admin", hint: "Tasks, events and meetings (coming soon)", icon: "🗂️" },
+];
+
 export function TopBar({
-  search, setSearch, person, setPerson, onSignOut,
+  page, setPage, search, setSearch, person, setPerson, onSignOut,
 }: {
+  page: PageKey; setPage: (p: PageKey) => void;
   search: string; setSearch: (v: string) => void;
   person: string | null; setPerson: (v: string | null) => void;
   onSignOut?: () => void;
 }) {
+  const current = PAGES.find((p) => p.key === page) ?? PAGES[0];
   const { snap, me, store } = useBoard();
   return (
     <header className="border-b border-line bg-white">
@@ -31,9 +41,11 @@ export function TopBar({
 
       <div className="px-6 pb-3 pt-5 sm:px-8">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[28px] font-semibold leading-none">OCC Production</h1>
-          <AutomationsButton />
+          <h1 className="text-[28px] font-semibold leading-none">{current.title}</h1>
+          <PageMenu page={page} setPage={setPage} />
+          <UndoButton />
         </div>
+        {page === "production" && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <NewStyleButton />
           <div className="flex h-8 items-center gap-1.5 rounded border border-line px-2 focus-within:border-primary">
@@ -53,10 +65,12 @@ export function TopBar({
               </button>
             ))}
           </div>
-          <UndoButton />
           {(search || person) && <button onClick={() => { setSearch(""); setPerson(null); }} className="btn-ghost text-[13px] text-primary">Clear filters</button>}
           {me === null && store.mode === "live" && <span className="text-[13px] text-[#d83a52]">Your email isn&apos;t on the team list yet.</span>}
+          <span className="ml-auto" />
+          <AutomationsButton />
         </div>
+        )}
       </div>
     </header>
   );
@@ -174,7 +188,7 @@ function AutomationsButton() {
   const [msg, setMsg] = useState<string | null>(null);
   return (
     <>
-      <button onClick={() => setOpen(true)} className="btn-ghost border border-line text-[14px]">⚡ Automations · {AUTOMATION_LIST.length}</button>
+      <button onClick={() => setOpen(true)} className="btn-ghost border border-line text-[14px]">⚡ Automations</button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setOpen(false)}>
           <div className="scroll-thin max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-6 shadow-pop" onClick={(e) => e.stopPropagation()}>
@@ -215,5 +229,34 @@ function UndoButton() {
       <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 4L3 8l4 4" /><path d="M3 8h9a5 5 0 010 10H9" /></svg>
       Undo{undoLabels.length > 0 && <span className="rounded-full bg-[#e6e9ef] px-1.5 text-[12px]">{undoLabels.length}</span>}
     </button>
+  );
+}
+
+function PageMenu({ page, setPage }: { page: PageKey; setPage: (p: PageKey) => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button ref={ref} onClick={() => setOpen((o) => !o)} className="btn-ghost border border-line text-[14px]" aria-label="Switch page">
+        Pages <span className="text-ink-soft">▾</span>
+      </button>
+      {open && (
+        <Popover anchor={ref.current} onClose={() => setOpen(false)} width={290} align="left">
+          {PAGES.map((p) => (
+            <button
+              key={p.key}
+              onClick={() => { setPage(p.key); setOpen(false); }}
+              className={`flex w-full items-start gap-3 rounded px-2 py-2 text-left hover:bg-canvas ${p.key === page ? "bg-primary-soft/50" : ""}`}
+            >
+              <span className="text-[18px] leading-none">{p.icon}</span>
+              <span>
+                <span className="block text-[14px] font-medium">{p.title}</span>
+                <span className="block text-[12px] text-ink-soft">{p.hint}</span>
+              </span>
+            </button>
+          ))}
+        </Popover>
+      )}
+    </>
   );
 }

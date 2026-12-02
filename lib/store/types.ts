@@ -1,4 +1,4 @@
-import type { Activity, Item, Member, NewNotification, Notification, Snapshot, Step, Update } from "../types";
+import type { Activity, Item, Member, NewNotification, Notification, Snapshot, Step, Trim, TrimMove, Update } from "../types";
 
 export interface Store {
   mode: "demo" | "live";
@@ -22,6 +22,12 @@ export interface Store {
   addNotifications(n: NewNotification[]): Promise<void>;
   markRead(ids: string[]): Promise<void>;
   deleteNotifications(ids: string[]): Promise<void>;
+
+  upsertTrim(t: Trim): Promise<void>;
+  patchTrim(id: string, patch: Partial<Trim>): Promise<void>;
+  deleteTrim(id: string): Promise<void>;
+  addTrimMove(m: TrimMove): Promise<void>;
+  deleteTrimMove(id: string): Promise<void>;
 
   uploadSpec(itemId: string, file: File): Promise<{ path: string; name: string }>;
   specUrl(path: string): Promise<string>;

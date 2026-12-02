@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Activity, Item, Member, NewNotification, Notification, Snapshot, Step, Update } from "../types";
+import type { Activity, Item, Member, NewNotification, Notification, Snapshot, Step, Trim, TrimMove, Update } from "../types";
 import type { Store } from "./types";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
@@ -17,17 +17,21 @@ export class SupabaseStore implements Store {
   }
 
   async load(): Promise<Snapshot> {
-    const [members, groups, items, steps] = await Promise.all([
+    const [members, groups, items, steps, trims, trimMoves] = await Promise.all([
       this.sb.from("members").select("*").order("name"),
       this.sb.from("groups").select("*").order("position"),
       this.sb.from("items").select("*").order("position"),
       this.sb.from("steps").select("*").order("position"),
+      this.sb.from("trims").select("*").order("name"),
+      this.sb.from("trim_moves").select("*").order("created_at").limit(10000),
     ]);
     const snap = {
       members: check(members) as Member[],
       groups: check(groups),
       items: check(items),
       steps: check(steps),
+      trims: check(trims) ?? [],
+      trimMoves: (check(trimMoves) ?? []).map((m: TrimMove) => ({ ...m, qty: Number(m.qty) })),
     } as Snapshot;
     this.member = snap.members.find((m) => m.email.toLowerCase() === this.email.toLowerCase()) ?? null;
     return snap;
@@ -74,6 +78,21 @@ export class SupabaseStore implements Store {
   }
   async markRead(ids: string[]) {
     if (ids.length) check(await this.sb.from("notifications").update({ read: true }).in("id", ids));
+  }
+  async upsertTrim(t: Trim) {
+    check(await this.sb.from("trims").upsert(t));
+  }
+  async patchTrim(id: string, patch: Partial<Trim>) {
+    check(await this.sb.from("trims").update(patch).eq("id", id));
+  }
+  async deleteTrim(id: string) {
+    check(await this.sb.from("trims").delete().eq("id", id));
+  }
+  async addTrimMove(m: TrimMove) {
+    check(await this.sb.from("trim_moves").insert(m));
+  }
+  async deleteTrimMove(id: string) {
+    check(await this.sb.from("trim_moves").delete().eq("id", id));
   }
   async uploadSpec(itemId: string, file: File) {
     const safe = file.name.replace(/[^\w.\- ]+/g, "_");

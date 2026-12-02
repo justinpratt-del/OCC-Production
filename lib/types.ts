@@ -76,11 +76,38 @@ export type Notification = {
   created_at: string;
 };
 
+export type Trim = {
+  id: string;
+  name: string;
+  category: string | null;
+  unit: string;
+  supplier: string | null;
+  lead_time_days: number | null;
+  reorder_point: number | null;
+  notes: string | null;
+  archived: boolean;
+  created_at: string;
+};
+
+/** in = received, out = used/removed, count = a physical count (sets the level). */
+export type TrimMove = {
+  id: string;
+  trim_id: string;
+  kind: "in" | "out" | "count";
+  qty: number;
+  reason: string | null;
+  item_id: string | null;
+  by_id: string | null;
+  created_at: string;
+};
+
 export type Snapshot = {
   members: Member[];
   groups: Group[];
   items: Item[];
   steps: Step[];
+  trims: Trim[];
+  trimMoves: TrimMove[];
 };
 
 export type NewNotification = Omit<Notification, "id" | "read" | "created_at"> & { id?: string };

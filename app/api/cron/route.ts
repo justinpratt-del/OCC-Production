@@ -27,7 +27,7 @@ export async function GET(req: Request) {
   const err = members.error || groups.error || items.error || steps.error;
   if (err) return NextResponse.json({ error: err.message }, { status: 500 });
 
-  const snap = { members: members.data, groups: groups.data, items: items.data, steps: steps.data } as Snapshot;
+  const snap = { members: members.data, groups: groups.data, items: items.data, steps: steps.data, trims: [], trimMoves: [] } as Snapshot;
   const { today, weekday } = saToday();
   let list = dailyRules(snap, today, weekday);
 

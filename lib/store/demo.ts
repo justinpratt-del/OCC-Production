@@ -2,7 +2,7 @@
 // Used automatically when the Supabase keys aren't set, so the app can be tried out safely.
 
 import { buildSeed } from "../seed-data.mjs";
-import type { Activity, Item, Member, NewNotification, Notification, Snapshot, Step, Update } from "../types";
+import type { Activity, Item, Member, NewNotification, Notification, Snapshot, Step, Trim, TrimMove, Update } from "../types";
 import { nowIso, uuid } from "../util";
 import type { Store } from "./types";
 
@@ -12,10 +12,13 @@ const KEY = "occ-demo-v1";
 function read(): DB {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const db = JSON.parse(raw);
+      return { trims: [], trimMoves: [], ...db };
+    }
   } catch {}
-  const seed = buildSeed() as Snapshot;
-  return { ...seed, updates: [], activity: [], notifications: [], specs: {} };
+  const seed = { ...buildSeed(), trims: [], trimMoves: [] } as unknown as Snapshot;
+  return { ...seed, trims: [], trimMoves: [], updates: [], activity: [], notifications: [], specs: {} };
 }
 
 export class DemoStore implements Store {
@@ -34,8 +37,8 @@ export class DemoStore implements Store {
     return this.db.members.find((m) => m.role === "systems") ?? this.db.members[0] ?? null;
   }
   async load(): Promise<Snapshot> {
-    const { members, groups, items, steps } = this.db;
-    return structuredClone({ members, groups, items, steps });
+    const { members, groups, items, steps, trims, trimMoves } = this.db;
+    return structuredClone({ members, groups, items, steps, trims, trimMoves });
   }
   async upsertItem(item: Item) {
     const i = this.db.items.findIndex((x) => x.id === item.id);
@@ -100,6 +103,29 @@ export class DemoStore implements Store {
   }
   async markRead(ids: string[]) {
     this.db.notifications = this.db.notifications.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n));
+    this.save();
+  }
+  async upsertTrim(t: Trim) {
+    const i = this.db.trims.findIndex((x) => x.id === t.id);
+    if (i >= 0) this.db.trims[i] = t;
+    else this.db.trims.push(t);
+    this.save();
+  }
+  async patchTrim(id: string, patch: Partial<Trim>) {
+    this.db.trims = this.db.trims.map((x) => (x.id === id ? { ...x, ...patch } : x));
+    this.save();
+  }
+  async deleteTrim(id: string) {
+    this.db.trims = this.db.trims.filter((x) => x.id !== id);
+    this.db.trimMoves = this.db.trimMoves.filter((m) => m.trim_id !== id);
+    this.save();
+  }
+  async addTrimMove(m: TrimMove) {
+    this.db.trimMoves.push(m);
+    this.save();
+  }
+  async deleteTrimMove(id: string) {
+    this.db.trimMoves = this.db.trimMoves.filter((m) => m.id !== id);
     this.save();
   }
   async uploadSpec(itemId: string, file: File) {
